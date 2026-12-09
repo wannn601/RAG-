@@ -230,7 +230,11 @@ export default function Chat() {
               <MessageBubble
                 key={message.id}
                 message={message}
-                onCite={(index) => setActiveCitation(index)}
+                onCite={(index) => {
+                  // 历史消息里的角标也要切换到该条消息自己的引用列表
+                  setCitations(message.citations);
+                  setActiveCitation(index);
+                }}
               />
             ))
           )}

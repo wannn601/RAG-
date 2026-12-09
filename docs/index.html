@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RAG 智能知识库问答系统 · v1.0.0</title>
+    <meta
+      name="description"
+      content="手写核心链路的 RAG 知识库问答系统：文档解析入库、向量+BM25+RRF 混合检索、Rerank、SSE 流式回答与引用溯源、6 组配置评测。"
+    />
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --ink: #0f172a;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --accent: #4f46e5;
+        --accent-soft: #eef2ff;
+        --code-bg: #0f172a;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei",
+          sans-serif;
+        font-size: 15px;
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      header.site {
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.9);
+        backdrop-filter: blur(6px);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+
+      .site-inner {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 24px;
+        height: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .brand {
+        font-weight: 600;
+        font-size: 14px;
+        letter-spacing: 0.2px;
+      }
+
+      .brand span {
+        color: var(--muted);
+        font-weight: 400;
+        margin-left: 8px;
+      }
+
+      nav.top {
+        display: flex;
+        gap: 18px;
+        font-size: 13px;
+      }
+
+      nav.top a {
+        color: var(--muted);
+      }
+
+      nav.top a:hover {
+        color: var(--ink);
+        text-decoration: none;
+      }
+
+      .hero {
+        padding: 72px 0 56px;
+      }
+
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--accent);
+        background: var(--accent-soft);
+        border: 1px solid #e0e7ff;
+        padding: 4px 10px;
+        border-radius: 999px;
+      }
+
+      h1 {
+        font-size: 40px;
+        line-height: 1.25;
+        letter-spacing: -0.6px;
+        margin: 18px 0 12px;
+      }
+
+      .lead {
+        font-size: 17px;
+        color: var(--muted);
+        max-width: 720px;
+        margin: 0 0 28px;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 40px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 500;
+        border: 1px solid transparent;
+        transition: all 0.15s ease;
+      }
+
+      .btn.primary {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .btn.primary:hover {
+        background: #4338ca;
+        text-decoration: none;
+      }
+
+      .btn.ghost {
+        background: var(--surface);
+        border-color: var(--line);
+        color: var(--ink);
+      }
+
+      .btn.ghost:hover {
+        border-color: #cbd5e1;
+        text-decoration: none;
+      }
+
+      .facts {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1px;
+        background: var(--line);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+
+      .fact {
+        background: var(--surface);
+        padding: 18px 20px;
+      }
+
+      .fact .k {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+
+      .fact .v {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      section {
+        padding: 56px 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .eyebrow {
+        font-size: 12px;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+
+      h2 {
+        font-size: 24px;
+        letter-spacing: -0.3px;
+        margin: 0 0 8px;
+      }
+
+      .section-lead {
+        color: var(--muted);
+        margin: 0 0 28px;
+        max-width: 720px;
+      }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 22px;
+      }
+
+      .card h3 {
+        font-size: 15px;
+        margin: 0 0 8px;
+      }
+
+      .card p {
+        margin: 0;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+
+      .card .idx {
+        display: inline-flex;
+        width: 22px;
+        height: 22px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 600;
+        margin-bottom: 12px;
+      }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        align-items: stretch;
+      }
+
+      .step {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px;
+        position: relative;
+      }
+
+      .step .n {
+        font-size: 11px;
+        color: var(--accent);
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+
+      .step .t {
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+
+      .step .d {
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.55;
+      }
+
+      .step:not(:last-child)::after {
+        content: "→";
+        position: absolute;
+        right: -9px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #cbd5e1;
+        font-size: 14px;
+        background: var(--bg);
+        padding: 0 2px;
+      }
+
+      figure {
+        margin: 0 0 20px;
+      }
+
+      figure img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff;
+      }
+
+      figcaption {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+
+      .note {
+        margin-top: 8px;
+        font-size: 12.5px;
+        color: var(--muted);
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-radius: 8px;
+        padding: 10px 14px;
+      }
+
+      pre {
+        margin: 0;
+        background: var(--code-bg);
+        color: #e2e8f0;
+        border-radius: 10px;
+        padding: 18px 20px;
+        overflow-x: auto;
+        font-size: 12.5px;
+        line-height: 1.75;
+        font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
+      }
+
+      .codes {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .codes h3 {
+        font-size: 13px;
+        margin: 0 0 8px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 18px;
+      }
+
+      .chip {
+        font-size: 12.5px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        color: #334155;
+      }
+
+      .limits {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 24px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .limits li {
+        position: relative;
+        padding-left: 18px;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+
+      .limits li::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 10px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #cbd5e1;
+      }
+
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 32px 0 56px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .footer-inner {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 32px;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      @media (max-width: 900px) {
+        .facts,
+        .grid-3,
+        .codes {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .flow {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .step:not(:last-child)::after {
+          display: none;
+        }
+
+        h1 {
+          font-size: 30px;
+        }
+      }
+
+      @media (max-width: 620px) {
+        .facts,
+        .grid-3,
+        .codes,
+        .flow,
+        .limits {
+          grid-template-columns: 1fr;
+        }
+
+        nav.top {
+          display: none;
+        }
+
+        .hero {
+          padding: 48px 0 40px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site">
+      <div class="site-inner">
+        <div class="brand">RAG 知识库问答系统 <span>v1.0.0</span></div>
+        <nav class="top">
+          <a href="#features">能力</a>
+          <a href="#screens">界面</a>
+          <a href="#architecture">架构</a>
+          <a href="#quickstart">启动</a>
+          <a href="#limits">局限</a>
+          <a href="https://github.com/wannn601/RAG-">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div class="wrap">
+        <section class="hero" style="border-top: 0">
+          <span class="tag">Retrieval-Augmented Generation · 个人项目</span>
+          <h1>上传文档，问出答案，<br />每句话都能点开原文核对。</h1>
+          <p class="lead">
+            一个手写核心链路的 RAG 知识库问答系统：PDF / DOCX / MD / TXT 自动解析入库，
+            向量检索与 BM25 双路召回、RRF 融合、Rerank 重排，SSE 流式作答并标注可点击的引用角标，
+            再用 6 组配置量化对比不同检索策略的效果。
+          </p>
+          <div class="actions">
+            <a class="btn primary" href="https://github.com/wannn601/RAG-">查看源码</a>
+            <a class="btn ghost" href="#quickstart">三步启动</a>
+            <a class="btn ghost" href="https://github.com/wannn601/RAG-/releases/tag/v1.0.0">
+              v1.0.0
+            </a>
+          </div>
+
+          <div class="facts">
+            <div class="fact">
+              <div class="k">检索</div>
+              <div class="v">向量 + BM25 + RRF</div>
+            </div>
+            <div class="fact">
+              <div class="k">回答</div>
+              <div class="v">SSE 流式 + 引用溯源</div>
+            </div>
+            <div class="fact">
+              <div class="k">评测</div>
+              <div class="v">6 组配置量化对比</div>
+            </div>
+            <div class="fact">
+              <div class="k">测试</div>
+              <div class="v">pytest 22 项全绿</div>
+            </div>
+          </div>
+        </section>
+
+        <section id="features">
+          <div class="eyebrow">Capabilities</div>
+          <h2>核心能力</h2>
+          <p class="section-lead">
+            不使用 LangChain / LlamaIndex，解析、切分、检索、融合、引用映射与评测指标全部手写，链路可逐行讲解。
+          </p>
+          <div class="grid-3">
+            <div class="card">
+              <div class="idx">01</div>
+              <h3>混合检索</h3>
+              <p>
+                pgvector 余弦检索取 Top20，jieba + BM25 关键词检索取 Top20，
+                按 RRF（1/(k+rank)）融合，兼顾语义相近与术语精确匹配。
+              </p>
+            </div>
+            <div class="card">
+              <div class="idx">02</div>
+              <h3>重排与降级</h3>
+              <p>
+                bge-reranker 对融合结果重排取 Top4；接口超时或报错自动降级为不重排，
+                问答不中断，日志标记 rerank_fallback。
+              </p>
+            </div>
+            <div class="card">
+              <div class="idx">03</div>
+              <h3>流式回答与引用</h3>
+              <p>
+                SSE 固定事件顺序 citations → delta → done；回答中的 [n] 渲染为角标，
+                点击后右侧定位原文、页码与所属文档。
+              </p>
+            </div>
+            <div class="card">
+              <div class="idx">04</div>
+              <h3>文档流水线</h3>
+              <p>
+                四种格式统一解析为分页文本，按 fixed / paragraph / recursive 三种策略切分，
+                状态 pending → parsing → indexing → ready，失败写入原因。
+              </p>
+            </div>
+            <div class="card">
+              <div class="idx">05</div>
+              <h3>评测系统</h3>
+              <p>
+                CSV 测试集导入，串行跑 3 种切分策略 × Rerank 开关共 6 组配置，
+                输出检索命中率、关键词召回、引用命中率、LLM-as-judge 准确率、P50/P95 与报表。
+              </p>
+            </div>
+            <div class="card">
+              <div class="idx">06</div>
+              <h3>工程化交付</h3>
+              <p>
+                Docker Compose 一键启动，Nginx 反代并关闭 SSE 缓冲；
+                pytest 覆盖切分边界、RRF 融合与引用映射。
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section id="screens">
+          <div class="eyebrow">Screenshots</div>
+          <h2>界面走查</h2>
+          <p class="section-lead">
+            登录 → 建库 → 拖拽上传 → 提问 → 点引用 → 跑评测，完整流程在浏览器中验证过，控制台无报错。
+          </p>
+
+          <figure>
+            <img src="./assets/01-kb-list.png" alt="知识库列表页" loading="lazy" />
+            <figcaption>知识库列表：文档数、切片数、切分策略一览，支持新建与删除。</figcaption>
+          </figure>
+
+          <figure>
+            <img src="./assets/02-kb-documents.png" alt="文档列表与切片预览" loading="lazy" />
+            <figcaption>
+              文档管理：拖拽上传，状态标签（解析中 / 入库中 / 已完成 / 失败），右侧可直接查看切片页码与内容。
+            </figcaption>
+          </figure>
+
+          <figure>
+            <img src="./assets/03-chat-citation.png" alt="流式问答与引用面板" loading="lazy" />
+            <figcaption>
+              问答：逐字流式输出，[n] 角标可点击，右侧引用面板同步高亮对应原文与页码。
+            </figcaption>
+          </figure>
+
+          <figure>
+            <img src="./assets/04-eval-report.png" alt="评测结果对比表" loading="lazy" />
+            <figcaption>
+              评测：6 组配置对比表，可按任一指标排序，支持导出 Markdown 报表与查看 Bad Case。
+            </figcaption>
+          </figure>
+
+          <p class="note">
+            说明：以上截图来自本地联调环境，模型接口使用 Mock 服务（无真实密钥），
+            因此评测指标仅用于演示流程，不是真实跑分；真实数据需配置
+            <code>LLM_API_KEY</code> / <code>EMBEDDING_API_KEY</code> 后自行跑评测。
+          </p>
+        </section>
+
+        <section id="architecture">
+          <div class="eyebrow">Architecture</div>
+          <h2>一条请求怎么走</h2>
+          <p class="section-lead">
+            React 前端经 Nginx 访问 FastAPI，后台线程处理文档入库，在线问答走 SSE 流式返回。
+          </p>
+
+          <div class="flow">
+            <div class="step">
+              <div class="n">STEP 1</div>
+              <div class="t">上传解析</div>
+              <div class="d">pypdf / python-docx 提取分页文本，清洗空行与空格</div>
+            </div>
+            <div class="step">
+              <div class="n">STEP 2</div>
+              <div class="t">切分入库</div>
+              <div class="d">三种策略切块，批量 Embedding 写入 chunks（vector 1024）</div>
+            </div>
+            <div class="step">
+              <div class="n">STEP 3</div>
+              <div class="t">双路召回</div>
+              <div class="d">向量 Top20 + BM25 Top20，RRF 融合取前 20</div>
+            </div>
+            <div class="step">
+              <div class="n">STEP 4</div>
+              <div class="t">重排拒答</div>
+              <div class="d">Rerank 取 Top4，低分或空结果直接拒答</div>
+            </div>
+            <div class="step">
+              <div class="n">STEP 5</div>
+              <div class="t">生成引用</div>
+              <div class="d">SSE 流式生成，[n] 映射回切片并落库</div>
+            </div>
+          </div>
+
+          <div class="chips">
+            <span class="chip">Python 3.11</span>
+            <span class="chip">FastAPI</span>
+            <span class="chip">SQLAlchemy 2.0</span>
+            <span class="chip">PostgreSQL 16</span>
+            <span class="chip">pgvector</span>
+            <span class="chip">jieba</span>
+            <span class="chip">rank-bm25</span>
+            <span class="chip">httpx</span>
+            <span class="chip">JWT</span>
+            <span class="chip">React 18</span>
+            <span class="chip">Vite 5</span>
+            <span class="chip">TypeScript</span>
+            <span class="chip">TailwindCSS</span>
+            <span class="chip">Docker Compose</span>
+            <span class="chip">Nginx</span>
+          </div>
+        </section>
+
+        <section id="quickstart">
+          <div class="eyebrow">Quickstart</div>
+          <h2>三步跑起来</h2>
+          <p class="section-lead">
+            需要 Docker；没有模型密钥也能启动，但上传与问答会返回明确的“未配置模型服务密钥”提示。
+          </p>
+          <div class="codes">
+            <div>
+              <h3>1. 准备配置</h3>
+              <pre><code>cp .env.example .env
+# 填写 LLM_API_KEY / EMBEDDING_API_KEY
+# 可选：RERANK_API_KEY</code></pre>
+            </div>
+            <div>
+              <h3>2. 启动服务</h3>
+              <pre><code>docker compose up -d --build
+
+# 前端  http://localhost:3000
+# 后端  http://localhost:8000/health</code></pre>
+            </div>
+          </div>
+          <div class="chips" style="margin-top: 20px">
+            <span class="chip">本地开发：uvicorn + vite dev</span>
+            <span class="chip">测试：cd backend &amp;&amp; pytest -q</span>
+            <span class="chip">接口文档：/docs</span>
+          </div>
+        </section>
+
+        <section id="limits">
+          <div class="eyebrow">Trade-offs</div>
+          <h2>已知局限</h2>
+          <p class="section-lead">面试常被追问的部分，写在这里比藏起来更有用。</p>
+          <ul class="limits">
+            <li>多轮追问不做指代消解，检索只用当前问题原文。</li>
+            <li>BM25 索引仅在 5000 切片以内全量构建，超出后退化为对向量结果做局部 BM25。</li>
+            <li>评测切换切分策略会重建整库切片与向量，耗时随文档量增长。</li>
+            <li>Embedding 维度固定 1024，换模型需要改表结构与配置。</li>
+            <li>上传解析是单进程后台线程，服务重启会丢失进行中的任务。</li>
+            <li>PDF 文本抽取依赖 pypdf，扫描件与复杂表格暂不支持（未做 OCR）。</li>
+            <li>Rerank 失败会静默降级为不重排，引用相关性可能下降。</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap footer-inner">
+        <div>RAG 智能知识库问答系统 · v1.0.0 · MIT</div>
+        <div style="display: flex; gap: 20px; flex-wrap: wrap">
+          <a href="https://github.com/wannn601/RAG-">GitHub 仓库</a>
+          <a href="https://github.com/wannn601/RAG-/releases/tag/v1.0.0">版本 v1.0.0</a>
+          <a href="https://github.com/wannn601/RAG-/blob/main/README.md">README</a>
+          <a href="https://github.com/wannn601/RAG-/blob/main/docs/bad-cases.md">Bad Case</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
