@@ -1,5 +1,7 @@
 # RAG 智能知识库问答系统
 
+> **版本**：v1.0.0　|　**仓库**：<https://github.com/wannn601/RAG->　|　**技术栈**：FastAPI · PostgreSQL/pgvector · React/Vite
+
 一个手写核心链路的 **检索增强生成（RAG）** 知识库问答系统：上传文档 → 自动解析 / 切分 / 向量化入库 → 混合检索（向量 + BM25 + RRF）→ Rerank → 大模型流式作答并给出可点击的引用出处，同时提供 6 组检索配置的离线评测与 Markdown 报表。
 
 不使用 LangChain / LlamaIndex 等封装框架，解析、切分、检索、融合、引用映射、评测指标全部手写，便于讲解与二次开发。
