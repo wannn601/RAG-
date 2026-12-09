@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 HISTORY_LIMIT = 6
 HISTORY_MAX_CHARS = 2000
+MAX_QUESTION_CHARS = 2000
 
 
 def _load_history(db: Session, session_id: int) -> list[dict]:
@@ -153,6 +154,10 @@ def chat_stream(
     question = payload.question.strip()
     if not question:
         raise AppError("问题内容不能为空", code=400, status_code=400)
+    if len(question) > MAX_QUESTION_CHARS:
+        raise AppError(
+            f"问题过长，请控制在 {MAX_QUESTION_CHARS} 字以内", code=400, status_code=400
+        )
 
     if payload.session_id is not None:
         session = db.get(ChatSession, payload.session_id)

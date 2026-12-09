@@ -126,6 +126,13 @@ npm run dev          # http://localhost:5173，/api 代理到 http://127.0.0.1:8
 cd backend && pytest -q
 ```
 
+### 4. 常见问题：端口被占用
+
+- 后端默认 `8000`，前端开发服务器 `5173`，Docker 前端 `3000`。
+- 本地改后端端口：`uvicorn app.main:app --port 8010`，同时把 `frontend/vite.config.ts` 里的 `proxy.target` 改成 `http://127.0.0.1:8010`。
+- Docker 改宿主机端口：只改 `docker-compose.yml` 中 `backend.ports`（如 `"8010:8000"`）。容器内 Nginx 仍然反代 `backend:8000`，不需要改 `nginx.conf`。
+- 前端端口：`npm run dev -- --port 5174`。
+
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
@@ -183,6 +190,7 @@ event: error       data: {"message":"未配置模型服务密钥（LLM_API_KEY�
 ```
 
 > 新会话创建时服务端通过响应头 `X-Session-Id` 返回会话 ID，前端据此续聊。
+> 单次问题长度上限 2000 字，超长返回 400 与中文提示（避免超出模型上下文）。
 
 ## 验收自查记录
 
