@@ -325,6 +325,44 @@
         margin-top: 8px;
       }
 
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+      }
+
+      table.eval-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        min-width: 720px;
+      }
+
+      table.eval-table th,
+      table.eval-table td {
+        padding: 10px 12px;
+        text-align: right;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+
+      table.eval-table th:first-child,
+      table.eval-table td:first-child {
+        text-align: left;
+        font-weight: 500;
+      }
+
+      table.eval-table thead th {
+        background: #f8fafc;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      table.eval-table tbody tr:last-child td {
+        border-bottom: 0;
+      }
+
       .note {
         margin-top: 8px;
         font-size: 12.5px;
@@ -464,6 +502,7 @@
         <nav class="top">
           <a href="#features">能力</a>
           <a href="#screens">界面</a>
+          <a href="#results">数据</a>
           <a href="#architecture">架构</a>
           <a href="#quickstart">启动</a>
           <a href="#limits">局限</a>
@@ -597,7 +636,7 @@
           <figure>
             <img src="./assets/04-eval-report.png" alt="评测结果对比表" loading="lazy" />
             <figcaption>
-              评测：6 组配置对比表，可按任一指标排序，支持导出 Markdown 报表与查看 Bad Case。
+              评测：6 组配置对比表，可按任一指标排序，支持导出 Markdown 报表与查看 Bad Case（界面数值来自本地联调，正式跑分见下方「实测数据」）。
             </figcaption>
           </figure>
 
@@ -605,6 +644,62 @@
             说明：以上截图来自本地联调环境，模型接口使用 Mock 服务（无真实密钥），
             因此评测指标仅用于演示流程，不是真实跑分；真实数据需配置
             <code>LLM_API_KEY</code> / <code>EMBEDDING_API_KEY</code> 后自行跑评测。
+          </p>
+        </section>
+
+
+        <section id="results">
+          <div class="eyebrow">Benchmark</div>
+          <h2>实测数据：40 题 × 6 组配置</h2>
+          <p class="section-lead">
+            自建 40 题评测集（正例 24 / 边界 8 / 文档外 8），3 份 PDF 共 24 页。
+            模型：DeepSeek Chat（temperature=0）、bge-m3、bge-reranker-v2-m3，top_k=4。
+          </p>
+
+          <div class="table-wrap">
+            <table class="eval-table">
+              <thead>
+                <tr>
+                  <th>配置</th>
+                  <th>检索命中</th>
+                  <th>关键词召回</th>
+                  <th>引用命中</th>
+                  <th>答案准确率</th>
+                  <th>拒答正确率</th>
+                  <th>P50</th>
+                  <th>P95</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>fixed + off</td><td>100%</td><td>98.4%</td><td>100%</td><td>92.5%</td><td>100%</td><td>1532 ms</td><td>1890 ms</td></tr>
+                <tr><td>fixed + on</td><td>100%</td><td>98.4%</td><td>100%</td><td>95.0%</td><td>100%</td><td>1984 ms</td><td>2529 ms</td></tr>
+                <tr><td>paragraph + off</td><td>100%</td><td>98.4%</td><td>99.0%</td><td>95.0%</td><td>100%</td><td>1773 ms</td><td>2800 ms</td></tr>
+                <tr><td>paragraph + on</td><td>100%</td><td>98.4%</td><td>100%</td><td>95.0%</td><td>100%</td><td>2350 ms</td><td>3129 ms</td></tr>
+                <tr><td>recursive + off</td><td>100%</td><td>98.4%</td><td>99.0%</td><td>90.0%</td><td>100%</td><td>1514 ms</td><td>2136 ms</td></tr>
+                <tr><td>recursive + on</td><td>100%</td><td>98.4%</td><td>100%</td><td>95.0%</td><td>100%</td><td>2023 ms</td><td>2588 ms</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid-3" style="margin-top: 18px">
+            <div class="card">
+              <h3>检索已饱和</h3>
+              <p>3 份干净 PDF、一页一主题，6 组检索命中率都是 100%，差异只体现在答案与引用上。</p>
+            </div>
+            <div class="card">
+              <h3>差距在噪声内</h3>
+              <p>准确率 90%–95%，组间只差 1–2 道题（40 题里 1 题 = 2.5pp），不宣称某策略显著更优。</p>
+            </div>
+            <div class="card">
+              <h3>Rerank 的真实收益</h3>
+              <p>引用命中率 99.0% → 100%，代价是 P50 增加约 0.4–0.6 s；拒答 8/8 全部正确。</p>
+            </div>
+          </div>
+
+          <p class="note">
+            真实 Bad Case：#1「公司成立于哪一年」漏答"总部位于北京"；#30「北京和成都住宿标准」
+            把成都 300 元答成 400 元（数字幻觉）；#25「休假谁批准」在两组无重排配置下回答不完整。
+            完整报告见仓库 <a href="https://github.com/wannn601/RAG-/blob/main/docs/eval-report.md">docs/eval-report.md</a>。
           </p>
         </section>
 
