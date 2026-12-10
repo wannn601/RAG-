@@ -440,6 +440,12 @@ def citation_hit(citations: list[dict], expected_doc: str | None) -> float | Non
     return hit / len(citations)
 
 
+def cited_citations(answer: str, candidates: list[dict]) -> list[dict]:
+    """只保留回答正文里真正出现过的 [n] 对应的引用（与前端展示口径一致）。"""
+    indexes = {int(match) for match in re.findall(r"\[(\d{1,3})\]", answer or "")}
+    return [item for item in candidates if int(item.get("index", 0)) in indexes]
+
+
 def is_refusal(answer: str) -> bool:
     return any(marker in (answer or "") for marker in REFUSAL_MARKERS)
 
@@ -517,12 +523,12 @@ def run_sample(
 
         chat = api.chat(kb_id, question.question, rerank, question_timeout)
         sample.answer = chat["answer"]
-        sample.citations = chat["citations"]
+        sample.citations = cited_citations(chat["answer"], chat["citations"])
         sample.prompt_tokens = chat["prompt_tokens"]
         sample.completion_tokens = chat["completion_tokens"]
         sample.latency_ms = chat["latency_ms"]
-        sample.citation_hit = citation_hit(chat["citations"], question.expected_doc)
-        sample.refusal_correct = refusal_correct(question, chat["answer"], chat["citations"])
+        sample.citation_hit = citation_hit(sample.citations, question.expected_doc)
+        sample.refusal_correct = refusal_correct(question, chat["answer"], sample.citations)
 
         score, reason, judge_error = judge.score(question.expected_answer, chat["answer"])
         sample.answer_score = score
@@ -567,6 +573,13 @@ def summarize(config_name: str, samples: list[Sample]) -> dict:
     def mean(items: list[float]) -> float:
         return sum(items) / len(items) if items else 0.0
 
+    def rate(key: str) -> float | None:
+        """没有适用样本时返回 None（报告里显示 —，避免误读为 0%）。"""
+        items = values(key)
+        if not items:
+            return None
+        return round(mean(items), 4)
+
     latencies = [float(s.latency_ms) for s in samples]
     costs = [
         s.prompt_tokens / 1000 * PRICE_IN + s.completion_tokens / 1000 * PRICE_OUT for s in samples
@@ -576,11 +589,11 @@ def summarize(config_name: str, samples: list[Sample]) -> dict:
         "strategy": samples[0].strategy if samples else "",
         "rerank": "on" if samples and samples[0].rerank else "off",
         "question_count": len(samples),
-        "retrieval_hit_rate": round(mean(values("retrieval_hit")), 4),
-        "keyword_recall_avg": round(mean(values("keyword_recall")), 4),
-        "citation_hit_rate": round(mean(values("citation_hit")), 4),
-        "answer_accuracy": round(mean(values("answer_correct")), 4),
-        "refusal_correct_rate": round(mean(values("refusal_correct")), 4),
+        "retrieval_hit_rate": rate("retrieval_hit"),
+        "keyword_recall_avg": rate("keyword_recall"),
+        "citation_hit_rate": rate("citation_hit"),
+        "answer_accuracy": rate("answer_correct"),
+        "refusal_correct_rate": rate("refusal_correct"),
         "p50_latency_ms": round(percentile(latencies, 50), 1),
         "p95_latency_ms": round(percentile(latencies, 95), 1),
         "avg_cost": round(mean(costs), 6),
@@ -647,6 +660,9 @@ def write_report(
     samples: list[Sample],
     env: dict[str, Any],
 ) -> None:
+    def pct(value: float | None) -> str:
+        return "—" if value is None else f"{value:.1%}"
+
     lines: list[str] = [
         "# RAG 检索配置评测报告",
         "",
@@ -667,38 +683,39 @@ def write_report(
     ]
     for row in summaries:
         lines.append(
-            "| {config} | {strategy} | {flag} | {hit:.1%} | {recall:.1%} | {cite:.1%} | {acc:.1%} | "
-            "{ref:.1%} | {p95:.0f} ms | {cost:.4f} 元 |".format(
-                config=row["config"],
-                strategy=row["strategy"],
-                flag="开" if row["rerank"] == "on" else "关",
-                hit=row["retrieval_hit_rate"],
-                recall=row["keyword_recall_avg"],
-                cite=row["citation_hit_rate"],
-                acc=row["answer_accuracy"],
-                ref=row["refusal_correct_rate"],
-                p95=row["p95_latency_ms"],
-                cost=row["avg_cost"],
-            )
+            f"| {row['config']} | {row['strategy']} | {'开' if row['rerank'] == 'on' else '关'} | "
+            f"{pct(row['retrieval_hit_rate'])} | {pct(row['keyword_recall_avg'])} | "
+            f"{pct(row['citation_hit_rate'])} | {pct(row['answer_accuracy'])} | "
+            f"{pct(row['refusal_correct_rate'])} | {row['p95_latency_ms']:.0f} ms | "
+            f"{row['avg_cost']:.4f} 元 |"
         )
 
     judge_errors = sum(row["judge_error_count"] for row in summaries)
     lines.extend(["", "## 三、结论", ""])
     if summaries:
-        best = max(summaries, key=lambda r: (r["answer_accuracy"], r["retrieval_hit_rate"]))
-        worst = min(summaries, key=lambda r: (r["answer_accuracy"], r["retrieval_hit_rate"]))
-        lines.append(
-            f"- 最优配置：**{best['config']}**（答案准确率 {best['answer_accuracy']:.1%}，"
-            f"检索命中率 {best['retrieval_hit_rate']:.1%}，P95 {best['p95_latency_ms']:.0f} ms）。"
+        best = max(
+            summaries,
+            key=lambda r: (r["answer_accuracy"] or 0, r["retrieval_hit_rate"] or 0),
+        )
+        worst = min(
+            summaries,
+            key=lambda r: (r["answer_accuracy"] or 0, r["retrieval_hit_rate"] or 0),
         )
         lines.append(
-            f"- 最差配置：**{worst['config']}**（答案准确率 {worst['answer_accuracy']:.1%}，"
-            f"检索命中率 {worst['retrieval_hit_rate']:.1%}）。"
+            f"- 最优配置：**{best['config']}**（答案准确率 {pct(best['answer_accuracy'])}，"
+            f"检索命中率 {pct(best['retrieval_hit_rate'])}，P95 {best['p95_latency_ms']:.0f} ms）。"
         )
         lines.append(
-            f"- 准确率提升：{(best['answer_accuracy'] - worst['answer_accuracy']) * 100:.1f} 个百分点；"
+            f"- 最差配置：**{worst['config']}**（答案准确率 {pct(worst['answer_accuracy'])}，"
+            f"检索命中率 {pct(worst['retrieval_hit_rate'])}）。"
+        )
+        delta = (best["answer_accuracy"] or 0) - (worst["answer_accuracy"] or 0)
+        lines.append(
+            f"- 准确率提升：{delta * 100:.1f} 个百分点；"
             f"延迟代价：{best['p95_latency_ms'] - worst['p95_latency_ms']:.0f} ms（P95）。"
         )
+        if best["refusal_correct_rate"] is None:
+            lines.append("- 拒答正确率：本轮没有文档外题目，该项不计算（显示为 —）。")
         if judge_errors:
             lines.append(
                 f"- 注意：有 {judge_errors} 条 judge 调用失败，已按 keyword_recall≥0.6 兜底，"
