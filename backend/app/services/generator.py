@@ -100,6 +100,33 @@ def to_citation(reference: Reference) -> dict:
     }
 
 
+def chunk_to_result(chunk: RetrievedChunk) -> dict:
+    """检索结果的统一结构（检索调试接口与 done.retrieved 共用）。"""
+    return {
+        "chunk_id": chunk.chunk_id,
+        "document_id": chunk.document_id,
+        "filename": chunk.filename,
+        "page_no": chunk.page_no,
+        "score": round(float(chunk.score), 6),
+        "content": chunk.content,
+    }
+
+
+def search_chunks(
+    db: Session,
+    kb_id: int,
+    query: str,
+    top_k: int = 4,
+    rerank_enabled: bool | None = None,
+) -> tuple[list[RetrievedChunk], bool]:
+    """与正式问答完全一致的检索链路：向量 + BM25 + RRF →（可选）Rerank。"""
+    from .rerank import rerank_chunks
+    from .retrieval import hybrid_retrieve
+
+    chunks = hybrid_retrieve(db, kb_id, query)
+    return rerank_chunks(query, chunks, top_n=top_k, enabled=rerank_enabled)
+
+
 def map_citations(answer: str, references: list[Reference]) -> list[dict]:
     """把回答中出现的 [n] 映射回切片；越界编号与重复编号被忽略。"""
     seen: list[int] = []

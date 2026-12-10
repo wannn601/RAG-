@@ -21,6 +21,7 @@ from ..prompts import REFUSAL_TEXT
 from ..schemas import ChatRequest
 from ..services.generator import (
     build_system_prompt,
+    chunk_to_result,
     estimate_tokens,
     map_citations,
     retrieve_references,
@@ -63,13 +64,21 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _stream_answer(kb_id: int, session_id: int, question: str, history: list[dict]) -> Iterator[str]:
+def _stream_answer(
+    kb_id: int,
+    session_id: int,
+    question: str,
+    history: list[dict],
+    rerank_enabled: bool | None = None,
+) -> Iterator[str]:
     """流式生成回答；异常统一转成 event: error，不让连接直接断开。"""
     db = SessionLocal()
     started = time.perf_counter()
     try:
         try:
-            references, fallback = retrieve_references(db, kb_id, question)
+            references, fallback = retrieve_references(
+                db, kb_id, question, rerank_enabled=rerank_enabled
+            )
         except AppError as exc:
             yield _sse("error", {"message": exc.message})
             return
@@ -78,7 +87,7 @@ def _stream_answer(kb_id: int, session_id: int, question: str, history: list[dic
             yield _sse("error", {"message": f"检索失败：{exc}"})
             return
 
-        refuse = should_refuse(references, fallback)
+        refuse = should_refuse(references, fallback, rerank_enabled)
         candidates = [] if refuse else [to_citation(reference) for reference in references]
         yield _sse("citations", {"citations": candidates})
 
@@ -138,6 +147,7 @@ def _stream_answer(kb_id: int, session_id: int, question: str, history: list[dic
                     "completion_tokens": completion_tokens,
                 },
                 "latency_ms": latency_ms,
+                "retrieved": [chunk_to_result(reference.chunk) for reference in references],
             },
         )
     finally:
@@ -180,7 +190,7 @@ def chat_stream(
     session_id = session.id
     kb_id = kb.id
     return StreamingResponse(
-        _stream_answer(kb_id, session_id, question, history),
+        _stream_answer(kb_id, session_id, question, history, rerank_enabled=payload.rerank),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Session-Id": str(session_id)},
     )

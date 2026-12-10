@@ -79,6 +79,7 @@ class ChatRequest(BaseModel):
     kb_id: int
     session_id: int | None = None
     question: str = Field(min_length=1)
+    rerank: bool | None = None
 
 
 class SessionOut(BaseModel):

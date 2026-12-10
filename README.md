@@ -171,6 +171,7 @@ cd backend && pytest -q
 | GET | `/documents/{id}` | 单个文档状态（前端轮询） |
 | DELETE | `/documents/{id}` | 删除文档及其切片 |
 | GET | `/documents/{id}/chunks` | 切片列表（页码、内容、字符数） |
+| GET | `/retrieval/search?kb_id=&query=&top_k=4&rerank=` | 检索调试：与问答同链路（向量+BM25+RRF+Rerank），不经过生成 |
 | POST | `/chat/stream` | SSE 问答 `{kb_id, session_id?, question}` |
 | GET | `/sessions?kb_id=` | 会话列表 |
 | GET | `/sessions/{id}/messages` | 会话历史 |
@@ -187,9 +188,11 @@ SSE 事件顺序固定：
 ```
 event: citations   data: {"citations":[{"index":1,"chunk_id":42,...}]}
 event: delta       data: {"text":"根据"}
-event: done        data: {"message_id":12,"usage":{...},"latency_ms":1832}
+event: done        data: {"message_id":12,"usage":{...},"latency_ms":1832,"retrieved":[...]}
 event: error       data: {"message":"未配置模型服务密钥（LLM_API_KEY），无法生成回答"}
 ```
+
+请求体可选字段 `rerank`（true/false）按请求切换是否重排，不传时用 `RERANK_ENABLED`；`done` 事件里的 `retrieved` 是最终排序的前 4 条检索结果（含 `filename`、`page_no`、`score`），口径与 `/retrieval/search` 完全一致。
 
 > 新会话创建时服务端通过响应头 `X-Session-Id` 返回会话 ID，前端据此续聊。
 > 单次问题长度上限 2000 字，超长返回 400 与中文提示（避免超出模型上下文）。
@@ -221,6 +224,22 @@ event: error       data: {"message":"未配置模型服务密钥（LLM_API_KEY�
 - `citation_hit_rate`：回答中引用编号对应切片属于期望文档的比例；
 - `answer_accuracy`：LLM-as-judge 1–5 分，≥4 记为正确；judge 失败退化为关键词包含率 ≥0.6；
 - `p50/p95_latency_ms`、`avg_tokens`：端到端耗时与 token 消耗。
+
+### 离线评测脚本（6 组配置 × 自定义测试集）
+
+`eval_package/RAG/run_eval.py` 用接口完成 3 种切分策略 × Rerank 开关的 6 组对比，
+输出 6 个明细 CSV、`summary.csv` 与 `report.md`：
+
+```bash
+python eval_package/RAG/run_eval.py \
+  --base-url http://localhost:8000/api/v1 \
+  --email eval_rag@example.com --password eval123456 \
+  --top-k 4 --out eval_package/RAG/results --limit 5   # --limit 0 全量
+```
+
+- 3 个知识库自动命名为 `eval_fixed` / `eval_paragraph` / `eval_recursive`，已存在则复用；
+- 语料默认读取 `data/eval_corpus/*.pdf`，测试集默认 `eval_package/RAG/测试集-40题.csv`；
+- judge 与生成使用同一套 `LLM_*` 配置，`temperature=0`；成本单价读 `LLM_INPUT_PRICE_PER_1K` / `LLM_OUTPUT_PRICE_PER_1K`（未配置记 0）。
 
 > 评测结论截图占位（待补充）：配置好模型密钥跑完 6 组配置后，把评测页截图或导出的
 > `eval-run-<id>.md` 报表放到 `docs/` 下，并在本节补充结论（哪种策略最好、Rerank 收益与延迟代价）。
